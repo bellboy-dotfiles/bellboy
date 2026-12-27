@@ -319,9 +319,9 @@ impl Runner {
                     .with_context(|| {
                         anyhow!(
                             concat!(
-                                "no repo configured with the name {:?} -- do you need to `",
+                                "no repo configured with the name {:?} -- run `",
                                 env!("CARGO_BIN_NAME"),
-                                " repo add`?",
+                                " list` to see configured repos",
                             ),
                             repo_name,
                         )
