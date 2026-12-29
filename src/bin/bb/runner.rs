@@ -82,7 +82,18 @@ impl CliNewRepoName {
             } else {
                 path.to_owned()
             };
-            // TODO: Do some
+            // `components` normalizes a trailing `.` away, so inspect the original segment.
+            let path_text = path.as_os_str().to_string_lossy();
+            let final_segment = path_text
+                .rsplit(std::path::is_separator)
+                .find(|segment| !segment.is_empty());
+            let path_buf =
+                if matches!(final_segment, Some("." | "..")) || path_buf.file_name().is_none() {
+                    std::fs::canonicalize(path)
+                        .with_context(|| anyhow!("failed to canonicalize path {:?}", path))?
+                } else {
+                    path_buf
+                };
             path_buf
                 .file_name()
                 .with_context(|| anyhow!("no base name found for path {:?}", path))?
@@ -91,6 +102,82 @@ impl CliNewRepoName {
                 .and_then(|base_name| Ok(RepoName::from_str(base_name)?))
                 .context("base name for provided directory is not a valid repo name")
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CliNewRepoName;
+    use clap::Parser;
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn inferred_name(path: &Path) -> String {
+        CliNewRepoName::try_parse_from(["bb"])
+            .unwrap()
+            .unwrap_or_base_name(path)
+            .unwrap()
+            .to_string()
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "bb-infer-repo-name-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).expect("failed to remove test directory");
+        }
+    }
+
+    #[test]
+    fn infer_repo_name_preserves_ordinary_path_names() {
+        assert_eq!(inferred_name(Path::new("missing/project")), "project");
+        assert_eq!(inferred_name(Path::new("missing/../project")), "project");
+    }
+
+    #[test]
+    fn infer_repo_name_explicit_name_takes_priority() {
+        let name = CliNewRepoName::try_parse_from(["bb", "--name", "chosen"])
+            .unwrap()
+            .unwrap_or_base_name(Path::new("missing-parent/missing-child/.."))
+            .unwrap();
+        assert_eq!(name.to_string(), "chosen");
+    }
+
+    #[test]
+    fn infer_repo_name_canonicalizes_dot_and_dotdot() {
+        let temp = TempDir::new();
+        let parent = temp.0.join("actual");
+        let child = parent.join("child");
+        fs::create_dir_all(&child).unwrap();
+        assert_eq!(inferred_name(&child.join(".")), "child");
+        assert_eq!(inferred_name(&child.join("..")), "actual");
+
+        #[cfg(unix)]
+        {
+            let alias = temp.0.join("alias");
+            std::os::unix::fs::symlink(&child, &alias).unwrap();
+            assert_eq!(inferred_name(&alias), "alias");
+            assert_eq!(inferred_name(&alias.join(".")), "child");
+            assert_eq!(inferred_name(&alias.join("..")), "actual");
+        }
     }
 }
 
