@@ -52,9 +52,7 @@ impl<'a> RepoConflictSearcher<'a> {
             search_path,
         } = self;
 
-        let (other_name, repo) = iter.next()?;
-
-        (move || {
+        let check = |(other_name, repo): (&'a RepoName<'a>, &'a RepoEntry<'a>)| {
             let name_eq = {
                 let outcome = NormalizedRepoNameEq::normalized_eq(search_name, other_name).unwrap();
                 RepoFieldEq {
@@ -94,8 +92,9 @@ impl<'a> RepoConflictSearcher<'a> {
             }
 
             Ok(None)
-        })()
-        .transpose()
+        };
+
+        iter.find_map(|entry| check(entry).transpose())
     }
 }
 

@@ -40,4 +40,8 @@ There are three key workflows that Bellboy offers:
 	$ bb for-each -- git push
 	```
 
+When registering a repo, use a unique name and path. Names are compared
+case-insensitively. If either conflicts, run `bb list` to see the existing
+registration.
+
 All of these culminate in an experience that we think is too good to not share!

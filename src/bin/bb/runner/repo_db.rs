@@ -572,7 +572,7 @@ impl RepoDb {
                     }
                     match entry_match.outcome {
                         NormalizedEqOutcome::ExactMatch => {
-                            conflict_handler.on_conflict_name(found_name, None)
+                            conflict_handler.on_conflict_path(found_name, None)
                         }
                         NormalizedEqOutcome::MatchAfterNormalization { reason } => conflict_handler
                             .on_conflict_path(
