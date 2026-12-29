@@ -24,7 +24,6 @@ use crate::{
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use format::lazy_format;
 use lifetime::{IntoStatic, ToBorrowed};
-use path_dsl::path;
 use remove_dir_all::remove_dir_all;
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use std::{
@@ -398,9 +397,9 @@ impl RepoDb {
             let mut repo = repo.open(git, dirs, name.to_borrowed())?;
             let name: &str = name.as_ref();
             let home = dirs.home_dir_path()?;
-            let repo_specific_special_path = |segment| path!(home | segment | name);
+            let excludes_file = home.join(".gitignore.d").join(name);
             if let Err(e) = repo
-                .set_excludes_file(Some(&repo_specific_special_path(".gitignore.d")))
+                .set_excludes_file(Some(&excludes_file))
                 .context("failed to set Git excludes file")
             {
                 log::warn!("{}", e);
@@ -572,7 +571,7 @@ impl RepoDb {
                     }
                     match entry_match.outcome {
                         NormalizedEqOutcome::ExactMatch => {
-                            conflict_handler.on_conflict_name(found_name, None)
+                            conflict_handler.on_conflict_path(found_name, None)
                         }
                         NormalizedEqOutcome::MatchAfterNormalization { reason } => conflict_handler
                             .on_conflict_path(

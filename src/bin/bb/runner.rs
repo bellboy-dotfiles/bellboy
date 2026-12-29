@@ -120,7 +120,7 @@ impl Runner {
                     partial_reason: Option<(Cow<'_, Path>, NormalizedRepoPathEq)>,
                 ) {
                     log::error!(
-                        "a repo with the path {:?} already exists{}",
+                        "the specified path is already registered as {:?}{}",
                         matched,
                         lazy_format!(move |f| {
                             match &partial_reason {
@@ -142,7 +142,7 @@ impl Runner {
                     partial_reason: Option<NormalizedRepoNameEq>,
                 ) {
                     log::error!(
-                        "a repo with the name {:?} already exists at the specified path{}",
+                        "a repo with the name {:?} already exists{}",
                         matched,
                         lazy_format!(|f| {
                             match &partial_reason {
