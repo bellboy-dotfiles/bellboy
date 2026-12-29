@@ -420,6 +420,9 @@ impl Runner {
                             .all(|spec| spec.matches((name.to_borrowed(), repo.to_borrowed())))
                     })
                 };
+                if let Some(warning) = empty_list_warning(matching_repos_iter()) {
+                    log::warn!("{}", warning);
+                }
                 match format {
                     ListFormat::Flat => {
                         matching_repos_iter().for_each(|(name, repo)| {
@@ -473,6 +476,34 @@ impl Display for RemoteName<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let Self(inner) = self;
         Display::fmt(inner, f)
+    }
+}
+
+fn empty_list_warning(mut repos: impl Iterator) -> Option<&'static str> {
+    repos
+        .next()
+        .is_none()
+        .then_some("no repositories to show for the selected filters")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::empty_list_warning;
+
+    #[test]
+    fn empty_list_warns_without_configured_repositories() {
+        assert_eq!(
+            empty_list_warning(std::iter::empty::<()>()),
+            Some("no repositories to show for the selected filters")
+        );
+    }
+
+    #[test]
+    fn empty_list_warns_only_when_no_repositories_match() {
+        let repos = ["overlay", "standalone"];
+        assert!(empty_list_warning(repos.iter().filter(|&&kind| kind == "missing")).is_some());
+        assert!(empty_list_warning(repos.iter().filter(|&&kind| kind == "overlay")).is_none());
+        assert!(empty_list_warning(repos.iter()).is_none());
     }
 }
 
