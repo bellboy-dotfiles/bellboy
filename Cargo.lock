@@ -97,7 +97,6 @@ dependencies = [
  "lifetime",
  "log",
  "path-clean",
- "path-dsl",
  "remove_dir_all",
  "same-file",
  "serde",
@@ -608,12 +607,6 @@ name = "path-clean"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecba01bf2678719532c5e3059e0b5f0811273d94b397088b82e3bd0a78c78fdd"
-
-[[package]]
-name = "path-dsl"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d19dd56d2bd4b2e19d415532597c1b0366f096212a27980ac4115f29ebe0c74"
 
 [[package]]
 name = "percent-encoding"
