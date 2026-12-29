@@ -16,7 +16,7 @@ use crate::{
     cli::CliRepoKind,
     runner::{
         canonicalize_path,
-        dirs::Directories,
+        dirs::{display_path, Directories},
         git::{DynGit, DynGitRepo, GitRepoTrait, GitTrait, OpenRepoOptions, RepoSource},
         repo_db::conflict::{normalization::NormalizedEqOutcome, RepoConflictCheck},
     },
@@ -172,7 +172,7 @@ impl RepoEntry<'_> {
         lazy_format!(move |f| {
             match kind {
                 RepoEntryKind::Standalone { app_info: _, path } => {
-                    write!(f, "standalone repo at {}", path.display())
+                    write!(f, "standalone repo at {}", display_path(path))
                 }
                 RepoEntryKind::Overlay {} => {
                     write!(f, "overlay repo")
@@ -262,11 +262,14 @@ impl RepoDb {
         };
 
         let overlay_repos_dir_path = dirs.overlay_repos_dir_path()?;
-        log::trace!("overlay repos path: {}", overlay_repos_dir_path.display());
+        log::trace!(
+            "overlay repos path: {}",
+            display_path(&overlay_repos_dir_path)
+        );
         match overlay_repos_dir_path.read_dir().with_context(|| {
             anyhow!(
                 "failed to read overlay repo dirs from {}",
-                overlay_repos_dir_path.display(),
+                display_path(&overlay_repos_dir_path),
             )
         }) {
             Ok(entries) => {
@@ -751,7 +754,7 @@ impl RepoDb {
                 {
                     Ok(files) => {
                         for file in files {
-                            log::debug!("removing {}", file.display());
+                            log::debug!("removing {}", display_path(&file));
                             match remove_file(&file) {
                                 Ok(()) => (),
                                 Err(e) => {
@@ -842,7 +845,7 @@ impl StandaloneRepoDb<'static> {
         let standalone_repos_db_path = dirs.standalone_repo_db_path()?;
         log::trace!(
             "reading standalone repos DB at {}",
-            standalone_repos_db_path.display()
+            display_path(&standalone_repos_db_path)
         );
         let db_toml = {
             let mut buf = String::new();
@@ -856,14 +859,14 @@ impl StandaloneRepoDb<'static> {
                     .with_context(|| {
                         anyhow!(
                             "failed to open standalone repos DB at {}",
-                            standalone_repos_db_path.display(),
+                            display_path(&standalone_repos_db_path),
                         )
                     })?,
             );
             reader.read_to_string(&mut buf).with_context(|| {
                 anyhow!(
                     "failed to read standalone repos DB at {}",
-                    standalone_repos_db_path.display()
+                    display_path(&standalone_repos_db_path)
                 )
             })?;
             buf
@@ -871,7 +874,7 @@ impl StandaloneRepoDb<'static> {
         let parsed = StandaloneRepoDb::from_toml(&db_toml).with_context(|| {
             anyhow!(
                 "failed to deserialize TOML from standalone repo DB at {}",
-                standalone_repos_db_path.display(),
+                display_path(&standalone_repos_db_path),
             )
         })?;
         Ok(parsed.into_static())

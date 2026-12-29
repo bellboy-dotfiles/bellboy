@@ -64,6 +64,59 @@ impl Directories {
     }
 }
 
+pub(crate) fn display_path(path: &Path) -> String {
+    let base_dirs = BaseDirs::new();
+    display_path_with_home(path, base_dirs.as_ref().map(BaseDirs::home_dir))
+}
+
+fn display_path_with_home(path: &Path, home: Option<&Path>) -> String {
+    if let Some(relative) = home.and_then(|home| path.strip_prefix(home).ok()) {
+        if relative.as_os_str().is_empty() {
+            "~".to_string()
+        } else {
+            Path::new("~").join(relative).display().to_string()
+        }
+    } else {
+        path.display().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_path_with_home;
+    use std::path::Path;
+
+    #[test]
+    fn tilde_shortens_home_and_descendant_paths() {
+        let home = Path::new("/home/alice");
+        assert_eq!(display_path_with_home(home, Some(home)), "~");
+        assert_eq!(
+            display_path_with_home(&home.join("dotfiles/config"), Some(home)),
+            Path::new("~").join("dotfiles/config").display().to_string()
+        );
+    }
+
+    #[test]
+    fn tilde_preserves_other_paths_and_handles_missing_home() {
+        let home = Path::new("/home/alice");
+        let prefix_sibling = std::path::PathBuf::from(format!("{}foo/config", home.display()));
+        for path in [
+            prefix_sibling.as_path(),
+            Path::new("/etc/config"),
+            Path::new("dotfiles/config"),
+        ] {
+            assert_eq!(
+                display_path_with_home(path, Some(home)),
+                path.display().to_string()
+            );
+        }
+        assert_eq!(
+            display_path_with_home(home, None),
+            home.display().to_string()
+        );
+    }
+}
+
 pub(crate) fn current_dir() -> anyhow::Result<PathBuf> {
     env::current_dir().context("failed to get current working directory path")
 }

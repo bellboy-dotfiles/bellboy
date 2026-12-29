@@ -11,6 +11,7 @@
 //
 // You should have received a copy of the GNU General Public License along with Bellboy.  If not,
 // see <https://www.gnu.org/licenses/>.
+use super::dirs::display_path;
 use lifetime::{IntoStatic, ToBorrowed};
 use std::{
     borrow::Cow,
@@ -169,7 +170,10 @@ impl FromStr for RepoSource<'static> {
 }
 
 #[derive(Debug, ThisError)]
-#[error("failed to check that a Git repo exists at {}: {op}", path.display())]
+#[error(
+    "failed to check that a Git repo exists at {}: {op}",
+    display_path(path)
+)]
 pub struct GitExistError {
     op: Cow<'static, str>,
     path: PathBuf,
@@ -190,7 +194,10 @@ pub enum GitRepoKind {
 }
 
 #[derive(Debug, ThisError)]
-#[error("failed to clone Git repo from {source:?} into {}: {op}", path.display())]
+#[error(
+    "failed to clone Git repo from {source:?} into {}: {op}",
+    display_path(path)
+)]
 pub struct GitInitError {
     op: Cow<'static, str>,
     path: PathBuf,
@@ -198,7 +205,10 @@ pub struct GitInitError {
 }
 
 #[derive(Debug, ThisError)]
-#[error("failed to clone Git repo from {source:?} into {}: {op}", path.display())]
+#[error(
+    "failed to clone Git repo from {source:?} into {}: {op}",
+    display_path(path)
+)]
 pub struct GitCloneError {
     op: Cow<'static, str>,
     path: PathBuf,
@@ -212,7 +222,7 @@ const EXCLUDES_FILE_CONFIG_PATH: &str = "core.excludesFile";
 pub struct GitSetExcludeFileError(#[from] anyhow::Error);
 
 #[derive(Debug, ThisError)]
-#[error("failed to open repo at {}", path.display())]
+#[error("failed to open repo at {}", display_path(path))]
 pub struct OpenRepoError {
     path: PathBuf,
     source: anyhow::Error,

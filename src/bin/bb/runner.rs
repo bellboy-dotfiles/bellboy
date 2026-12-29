@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with Bellboy.  If not,
 // see <https://www.gnu.org/licenses/>.
 use self::{
-    dirs::current_dir,
+    dirs::{current_dir, display_path},
     git::{DynGit, GitCli, GitRepoKind, GitRepoTrait},
     repo_db::{NewOverlayOptions, NewStandaloneOptions, RepoDb, RepoEntry},
 };
@@ -441,7 +441,9 @@ impl Runner {
                                         println!(
                                             "  {}: {}",
                                             name,
-                                            repo.path(dirs, name.to_borrowed()).unwrap().display()
+                                            display_path(
+                                                &repo.path(dirs, name.to_borrowed()).unwrap()
+                                            )
                                         );
                                     }
                                 })
