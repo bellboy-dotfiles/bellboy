@@ -18,7 +18,10 @@ use crate::{
         canonicalize_path,
         dirs::Directories,
         git::{DynGit, DynGitRepo, GitRepoTrait, GitTrait, OpenRepoOptions, RepoSource},
-        repo_db::conflict::{normalization::NormalizedEqOutcome, RepoConflictCheck},
+        repo_db::conflict::{
+            normalization::{Normalization, NormalizedEqOutcome},
+            NormalizedRepoNameEq, RepoConflictCheck,
+        },
     },
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -661,6 +664,52 @@ impl RepoDb {
             .map(|(name, repo)| (name.to_borrowed(), repo.to_borrowed()))
     }
 
+    /// Rename an entry, returning the unchanged work tree path if its name now differs.
+    pub fn rename(
+        &mut self,
+        overlay_repos_dir: &Path,
+        name: RepoName<'static>,
+        new_name: RepoName<'static>,
+    ) -> anyhow::Result<Option<PathBuf>> {
+        let repo = self
+            .repos
+            .get(&name)
+            .with_context(|| anyhow!("no repo with the name {:?} is configured", name))?;
+        if name == new_name {
+            return Ok(None);
+        }
+        ensure!(
+            !self.repos.keys().any(|existing| {
+                existing != &name
+                    && NormalizedRepoNameEq::normalized_eq(existing, &new_name)
+                        .unwrap()
+                        .matched()
+            }),
+            "a repo with the name {:?} already exists",
+            new_name
+        );
+        let warning_path = match &repo.kind {
+            RepoEntryKind::Standalone { path, .. } => (path.file_name()
+                == Some(name.as_single_path_segment().as_os_str()))
+            .then(|| path.to_path_buf()),
+            RepoEntryKind::Overlay {} => {
+                let old_path = overlay_repos_dir.join(name.as_single_path_segment());
+                let new_path = overlay_repos_dir.join(new_name.as_single_path_segment());
+                ensure!(
+                    !new_path.try_exists()?,
+                    "overlay repo path {:?} already exists",
+                    new_path
+                );
+                fs::rename(&old_path, &new_path)
+                    .context("failed to rename overlay repo directory")?;
+                None
+            }
+        };
+        let repo = self.repos.remove(&name).unwrap();
+        self.insert(new_name, repo);
+        Ok(warning_path)
+    }
+
     pub fn flush(&mut self, dirs: &Directories) -> anyhow::Result<()> {
         let Self {
             repos,
@@ -789,6 +838,92 @@ impl RepoDb {
         };
         *needs_persist = true;
         removed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RepoDb, RepoEntry, RepoEntryKind, RepoName};
+    use std::{collections::BTreeMap, path::Path};
+
+    fn standalone_db(entries: &[(&str, &str)]) -> RepoDb {
+        RepoDb {
+            repos: entries
+                .iter()
+                .map(|(name, path)| {
+                    (
+                        name.parse::<RepoName<'static>>().unwrap(),
+                        RepoEntry {
+                            kind: RepoEntryKind::Standalone {
+                                path: Path::new(path).to_path_buf().into(),
+                                app_info: None,
+                            },
+                        },
+                    )
+                })
+                .collect::<BTreeMap<_, _>>(),
+            needs_persist: false,
+        }
+    }
+
+    #[test]
+    fn rename_repo_preserves_entry_and_marks_database_dirty() {
+        let mut db = standalone_db(&[("alias", "/repos/project")]);
+        let old = "alias".parse().unwrap();
+        let new = "renamed".parse().unwrap();
+        assert!(db.rename(Path::new("unused"), old, new).unwrap().is_none());
+        assert_eq!(db.repos.len(), 1);
+        assert!(!db
+            .repos
+            .contains_key(&"alias".parse::<RepoName<'static>>().unwrap()));
+        let repo = &db.repos[&"renamed".parse::<RepoName<'static>>().unwrap()];
+        match &repo.kind {
+            RepoEntryKind::Standalone { path, app_info } => {
+                assert_eq!(path.as_ref(), Path::new("/repos/project"));
+                assert!(app_info.is_none());
+            }
+            RepoEntryKind::Overlay {} => panic!("repo kind changed"),
+        }
+        assert!(db.needs_persist);
+    }
+
+    #[test]
+    fn rename_repo_conflict_preserves_both_entries() {
+        let mut db = standalone_db(&[("first", "/repos/first"), ("second", "/repos/second")]);
+        let before = format!("{:?}", db);
+        for new_name in ["second", "SECOND"] {
+            let error = db
+                .rename(
+                    Path::new("unused"),
+                    "first".parse().unwrap(),
+                    new_name.parse().unwrap(),
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains("already exists"));
+            assert_eq!(format!("{:?}", db), before);
+        }
+    }
+
+    #[test]
+    fn rename_repo_warns_when_matching_directory_name_changes() {
+        let mut db = standalone_db(&[("project", "/repos/project")]);
+        assert!(db
+            .rename(
+                Path::new("unused"),
+                "project".parse().unwrap(),
+                "project".parse().unwrap(),
+            )
+            .unwrap()
+            .is_none());
+        assert!(!db.needs_persist);
+        let warning_path = db
+            .rename(
+                Path::new("unused"),
+                "project".parse().unwrap(),
+                "alias".parse().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(warning_path.as_deref(), Some(Path::new("/repos/project")));
     }
 }
 

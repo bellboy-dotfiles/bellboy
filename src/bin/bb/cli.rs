@@ -67,6 +67,11 @@ pub(crate) enum Cli {
     },
     /// Remove a repo entry, attempting to remove all files associated with the repo's work tree.
     Remove { name: RepoName<'static> },
+    /// Rename a repo entry without moving its work tree.
+    Rename {
+        name: RepoName<'static>,
+        new_name: RepoName<'static>,
+    },
     // // TODO: A crazy ambitious idea to use the user's auto-magically detected shell?
     // Preposterous. :)
     // Enter {
