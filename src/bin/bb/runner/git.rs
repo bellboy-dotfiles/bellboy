@@ -275,6 +275,55 @@ mod cli {
         repo_path: PathBuf,
     }
 
+    // `rev-parse` reports the repository kind followed by the path from its root.
+    fn parse_repo_root(output: &str) -> anyhow::Result<GitRepoKind> {
+        let mut lines = output.lines();
+        let bare = lines
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .parse::<bool>()
+            .context("failed to parse repository kind")?;
+        let prefix = lines.next().unwrap_or_default();
+        ensure!(
+            bare || prefix.is_empty(),
+            "path is a sub-folder of a Git repository; register its root instead"
+        );
+        Ok(if bare {
+            GitRepoKind::Bare
+        } else {
+            GitRepoKind::Normal
+        })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{parse_repo_root, GitRepoKind};
+
+        #[test]
+        fn repo_root_accepts_normal_and_bare_roots() {
+            for output in ["false\n\n", "false\r\n\r\n"] {
+                assert_eq!(parse_repo_root(output).unwrap(), GitRepoKind::Normal);
+            }
+            assert_eq!(parse_repo_root("true\n\n").unwrap(), GitRepoKind::Bare);
+        }
+
+        #[test]
+        fn repo_root_rejects_subfolders_and_invalid_kind() {
+            for output in [
+                "false\nsrc/\n",
+                "false\nsrc/nested/\n",
+                "false\nspace dir/\n",
+            ] {
+                assert!(parse_repo_root(output)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("register its root"));
+            }
+            assert!(parse_repo_root("not-a-bool\n").is_err());
+        }
+    }
+
     impl GitTrait for GitCli {
         type Repo = GitCliRepo;
 
@@ -299,6 +348,7 @@ mod cli {
                     path.as_ref(),
                     "rev-parse".as_ref(),
                     "--is-bare-repository".as_ref(),
+                    "--show-prefix".as_ref(),
                 ])
                 .output()
                 .map_err(|e| {
@@ -326,22 +376,9 @@ mod cli {
             } else if let Some(err_msg) = cmd_failure_err(status) {
                 return Err(err(err_msg, None));
             } else {
-                let found = parse_std("stdout", stdout)?
-                    .trim()
-                    .parse::<bool>()
-                    .map(|b| {
-                        if b {
-                            GitRepoKind::Bare
-                        } else {
-                            GitRepoKind::Normal
-                        }
-                    })
-                    .map_err(|e| {
-                        err(
-                            "failed to parse `rev-parse` response as a boolean literal".into(),
-                            Some(anyhow::Error::new(e)),
-                        )
-                    })?;
+                let found = parse_repo_root(&parse_std("stdout", stdout)?).map_err(|source| {
+                    err("failed to validate Git repo root".into(), Some(source))
+                })?;
                 Some(found)
             };
 
