@@ -407,6 +407,21 @@ impl Runner {
                 repos.try_remove_entire_repo(dirs, git, name)?;
                 Ok(())
             }
+            Cli::Rename { name, new_name } => {
+                if let Some(path) = self.repos.rename(
+                    &self.dirs.overlay_repos_dir_path()?,
+                    name.clone(),
+                    new_name.clone(),
+                )? {
+                    log::warn!(
+                        "repo name {:?} no longer matches the directory name; its path remains {}",
+                        new_name,
+                        path.display()
+                    );
+                }
+                log::info!("renamed repo {:?} to {:?}", name, new_name);
+                Ok(())
+            }
             Cli::List { repo_spec, format } => {
                 let Self {
                     dirs,
