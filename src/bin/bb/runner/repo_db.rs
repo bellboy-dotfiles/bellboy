@@ -609,7 +609,7 @@ impl RepoDb {
         repo: RepoEntry<'_>,
     ) -> anyhow::Result<()> {
         let check = repo.path(dirs, name.to_borrowed()).and_then(|path| {
-            git.exists(path.as_ref(), repo.kind().into())
+            git.standalone_root_exists(path.as_ref())
                 .context("failed trying to check if Git repo is present at path")
         })?;
         check.context("Git repo check failed")?;

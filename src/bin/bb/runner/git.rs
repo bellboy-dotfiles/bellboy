@@ -79,6 +79,17 @@ pub enum DynGitRepo {
     Cli(<GitCli as GitTrait>::Repo),
 }
 
+impl DynGit {
+    pub(crate) fn standalone_root_exists(
+        &self,
+        path: &Path,
+    ) -> Result<Result<(), GitExistCheckFailure>, GitExistError> {
+        match self {
+            Self::Cli(cli) => cli.exists_with_root_check(path, GitRepoKind::Normal, true),
+        }
+    }
+}
+
 impl GitTrait for DynGit {
     type Repo = DynGitRepo;
 
@@ -275,13 +286,64 @@ mod cli {
         repo_path: PathBuf,
     }
 
-    impl GitTrait for GitCli {
-        type Repo = GitCliRepo;
+    // `rev-parse` reports the repository kind followed by the path from its root.
+    fn parse_repo_root(output: &str, require_root: bool) -> anyhow::Result<GitRepoKind> {
+        let mut lines = output.lines();
+        let bare = lines
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .parse::<bool>()
+            .context("failed to parse repository kind")?;
+        let prefix = lines.next().unwrap_or_default();
+        ensure!(
+            !require_root || bare || prefix.is_empty(),
+            "path is a sub-folder of a Git repository; register its root instead"
+        );
+        Ok(if bare {
+            GitRepoKind::Bare
+        } else {
+            GitRepoKind::Normal
+        })
+    }
 
-        fn exists(
+    #[cfg(test)]
+    mod tests {
+        use super::{parse_repo_root, GitRepoKind};
+
+        #[test]
+        fn repo_root_registration_accepts_roots_and_rejects_subfolders() {
+            for output in ["false\n\n", "false\r\n\r\n"] {
+                assert_eq!(parse_repo_root(output, true).unwrap(), GitRepoKind::Normal);
+            }
+            for output in [
+                "false\nsrc/\n",
+                "false\nsrc/nested/\n",
+                "false\r\nspace dir/\r\n",
+            ] {
+                assert!(parse_repo_root(output, true)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("register its root"));
+            }
+        }
+
+        #[test]
+        fn repo_root_general_exists_preserves_subfolder_behavior() {
+            for output in ["false\n", "false\nsrc/\n", "false\r\nsrc/nested/\r\n"] {
+                assert_eq!(parse_repo_root(output, false).unwrap(), GitRepoKind::Normal);
+            }
+            assert_eq!(parse_repo_root("true\n", false).unwrap(), GitRepoKind::Bare);
+            assert!(parse_repo_root("not-a-bool\n", false).is_err());
+        }
+    }
+
+    impl GitCli {
+        pub(super) fn exists_with_root_check(
             &self,
             path: &Path,
             expected_repo_kind: GitRepoKind,
+            require_root: bool,
         ) -> Result<Result<(), GitExistCheckFailure>, GitExistError> {
             let err = |op, source| GitExistError {
                 op,
@@ -289,24 +351,26 @@ mod cli {
                 source,
             };
 
+            let mut command = Command::new("git");
+            command.args::<_, &OsStr>([
+                "-C".as_ref(),
+                path.as_ref(),
+                "rev-parse".as_ref(),
+                "--is-bare-repository".as_ref(),
+            ]);
+            if require_root {
+                command.arg("--show-prefix");
+            }
             let Output {
                 stdout,
                 stderr,
                 status,
-            } = Command::new("git")
-                .args::<_, &OsStr>([
-                    "-C".as_ref(),
-                    path.as_ref(),
-                    "rev-parse".as_ref(),
-                    "--is-bare-repository".as_ref(),
-                ])
-                .output()
-                .map_err(|e| {
-                    err(
-                        "unable to spawn command".into(),
-                        Some(anyhow::Error::new(e)),
-                    )
-                })?;
+            } = command.output().map_err(|e| {
+                err(
+                    "unable to spawn command".into(),
+                    Some(anyhow::Error::new(e)),
+                )
+            })?;
 
             let parse_std = |channel_name, channel| {
                 String::from_utf8(channel).map_err(|e| {
@@ -326,22 +390,9 @@ mod cli {
             } else if let Some(err_msg) = cmd_failure_err(status) {
                 return Err(err(err_msg, None));
             } else {
-                let found = parse_std("stdout", stdout)?
-                    .trim()
-                    .parse::<bool>()
-                    .map(|b| {
-                        if b {
-                            GitRepoKind::Bare
-                        } else {
-                            GitRepoKind::Normal
-                        }
-                    })
-                    .map_err(|e| {
-                        err(
-                            "failed to parse `rev-parse` response as a boolean literal".into(),
-                            Some(anyhow::Error::new(e)),
-                        )
-                    })?;
+                let found = parse_repo_root(&parse_std("stdout", stdout)?, require_root).map_err(
+                    |source| err("failed to validate Git repo root".into(), Some(source)),
+                )?;
                 Some(found)
             };
 
@@ -353,6 +404,18 @@ mod cli {
                     actual,
                 })
             })
+        }
+    }
+
+    impl GitTrait for GitCli {
+        type Repo = GitCliRepo;
+
+        fn exists(
+            &self,
+            path: &Path,
+            expected_repo_kind: GitRepoKind,
+        ) -> Result<Result<(), GitExistCheckFailure>, GitExistError> {
+            self.exists_with_root_check(path, expected_repo_kind, false)
         }
 
         fn init(&self, path: &Path, repo_kind: GitRepoKind) -> Result<(), super::GitInitError> {
